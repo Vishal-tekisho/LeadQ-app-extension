@@ -1,0 +1,62 @@
+services:
+
+  # ── LeadQ API ───────────────────────────────────────────────────────────────
+  leadq-api:
+    build: ./LeadQ-Backend
+    container_name: leadq_api
+    env_file: .env
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - CELERY_ENABLED=true
+      - GOOGLE_APPLICATION_CREDENTIALS=/app/google-credentials.json
+    volumes:
+      - ./LeadQ-Backend/google-credentials.json:/app/google-credentials.json:ro
+    depends_on:
+      - redis
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  # ── Celery worker ───────────────────────────────────────────────────────────
+  celery_worker:
+    build: ./LeadQ-Backend
+    container_name: leadq_celery_worker
+    command: python -m celery -A src.core.celery_app:celery_app worker --loglevel=info --concurrency=4
+    env_file: .env
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - GOOGLE_APPLICATION_CREDENTIALS=/app/google-credentials.json
+    volumes:
+      - ./LeadQ-Backend/google-credentials.json:/app/google-credentials.json:ro
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  # ── Redis ───────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: leadq_redis
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+  # ── Nginx reverse proxy ─────────────────────────────────────────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: leadq_nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+    depends_on:
+      - leadq-api
+    restart: unless-stopped
+
+volumes:
+  redis_data:

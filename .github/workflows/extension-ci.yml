@@ -1,0 +1,78 @@
+name: Extension CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'leadq-extension/**'
+      - '.github/workflows/extension-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'leadq-extension/**'
+      - '.github/workflows/extension-ci.yml'
+
+jobs:
+  test-build:
+    name: Test, Build & Package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: latest
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+          cache-dependency-path: leadq-extension/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: leadq-extension
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        working-directory: leadq-extension
+        run: pnpm exec tsc --noEmit
+
+      - name: Run tests
+        working-directory: leadq-extension
+        run: pnpm exec vitest run
+
+      - name: Production build
+        working-directory: leadq-extension
+        run: pnpm run build
+
+      - name: Create zip
+        working-directory: leadq-extension
+        run: pnpm zip
+
+      - name: Check zip size (must be < 10 MB)
+        working-directory: leadq-extension
+        run: |
+          ZIP_FILE=$(ls .output/*.zip 2>/dev/null | head -1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "FAIL ✗  No .zip artifact found in .output/"
+            exit 1
+          fi
+          ZIP_SIZE=$(stat -c%s "$ZIP_FILE")
+          MAX_SIZE=$((10 * 1024 * 1024))
+          echo "Zip: $ZIP_FILE — $(( ZIP_SIZE / 1024 )) KB"
+          if [ "$ZIP_SIZE" -gt "$MAX_SIZE" ]; then
+            echo "FAIL ✗  Zip exceeds 10 MB limit (${ZIP_SIZE} bytes)"
+            exit 1
+          fi
+          echo "PASS ✓  Zip is within 10 MB limit"
+
+      - name: Upload extension zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: leadq-extension
+          path: leadq-extension/.output/*.zip
+          retention-days: 30
